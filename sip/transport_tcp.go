@@ -23,6 +23,9 @@ type TransportTCP struct {
 	pool *connectionPool
 
 	DialerCreate func(laddr net.Addr) net.Dialer
+	// DialContext optionally overrides the TCP connection dialer. It is used by
+	// callers that need to route SIP traffic through a custom network stack.
+	DialContext func(ctx context.Context, laddr net.Addr, raddr net.Addr) (net.Conn, error)
 
 	onConnClose func(conn Connection)
 }
@@ -100,9 +103,14 @@ func (t *TransportTCP) CreateConnection(ctx context.Context, laddr Addr, raddr A
 		addr := traddr.String()
 		t.log.Debug("Dialing new connection", "raddr", addr)
 
-		d := t.DialerCreate(tladdr)
-
-		conn, err := d.DialContext(ctx, "tcp", addr)
+		var conn net.Conn
+		var err error
+		if t.DialContext != nil {
+			conn, err = t.DialContext(ctx, tladdr, traddr)
+		} else {
+			d := t.DialerCreate(tladdr)
+			conn, err = d.DialContext(ctx, "tcp", addr)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s dial err=%w", t, err)
 		}
